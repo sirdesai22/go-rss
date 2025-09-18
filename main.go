@@ -1,37 +1,49 @@
 package main
 
 import (
-	"fmt"
-	"strconv"
-	"sync"
+	"log"
+	"net/http"
+	"os"
+
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/cors"
+	"github.com/joho/godotenv"
 )
 
-type mails struct {
-	mailContent []string
-	mux         *sync.Mutex
-}
-
-func increment(m *mails, wg *sync.WaitGroup, mail string) {
-	defer wg.Done()
-	m.mux.Lock()
-	m.mailContent = append(m.mailContent, mail)
-	fmt.Println(m.mailContent)
-	m.mux.Unlock()
-}
-
 func main() {
-	var wg sync.WaitGroup
-	m := mails{
-		mailContent: []string{},
-		mux:         &sync.Mutex{},
-	}
 
-	for i := 0; i < 5; i++ {
-		wg.Add(1)
-		mail := "Mail from " + strconv.Itoa(i)
-		go increment(&m, &wg, mail)
+	godotenv.Load(".env")
+	portString := os.Getenv("PORT")
+	if portString == "" {
+		log.Fatal("PORT is not set")
 	}
+	
+	router := chi.NewRouter()
 
-	wg.Wait()
-	fmt.Println("Total mails:", m.mailContent)
+	router.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   []string{"https://*", "http://*"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"*"},
+		ExposedHeaders:   []string{"Link"},
+		AllowCredentials: false,
+		MaxAge:           300,
+	}))
+
+	v1Router := chi.NewRouter()
+	v1Router.Get("/healthz", handleReadiness)
+	v1Router.Get("/error", handleError)
+
+	router.Mount("/v1", v1Router)
+
+	srv := &http.Server{
+		Addr:    ":" + portString,
+		Handler: router,
+	}
+	log.Println("Server is running on port: ", portString)
+
+	err := srv.ListenAndServe()
+	if err != nil {
+		log.Fatal("Error starting server: ", err)
+	}
 }
